@@ -23,6 +23,7 @@ nwr["amenity"~"^(school|university|college|kindergarten)$"]["name"](${BBOX});
 nwr["amenity"~"^(parking|fuel|charging_station|bank|atm|toilets)$"]["access"!~"^(private|no)$"](${BBOX}););out center tags;`;
 
 // Speed cameras + traffic/CCTV cameras for drivers.
+const EXITS_Q = `[out:json][timeout:120];node["railway"="subway_entrance"](${BBOX});out body;`;
 const CAMERA_Q = `[out:json][timeout:120];(node["highway"="speed_camera"](${BBOX});node["man_made"="surveillance"](${BBOX}););out body;`;
 
 async function overpass(name, q) {
@@ -247,6 +248,9 @@ const wd = await wikidataImages([...new Set(places.filter(p => p._wd).map(p => p
 for (const p of places) { if (p._wd && wd[p._wd]) p.img = wd[p._wd]; delete p._wd; }
 const cameras = buildCameras(await overpass('cameras', CAMERA_Q));
 await writeFile(new URL('cameras.json', OUT), JSON.stringify(cameras));
+// Metro exits: [lat, lon, ref|null]. The app links each to the nearest station.
+const exits = (await overpass('exits', EXITS_Q)).elements.map(n => [r5(n.lat), r5(n.lon), n.tags.ref || null]);
+await writeFile(new URL('exits.json', OUT), JSON.stringify(exits));
 await writeFile(new URL('transit.json', OUT), JSON.stringify(transit));
 await writeFile(new URL('places.json', OUT), JSON.stringify(places));
-console.log(`transit: ${transit.lines.length} lines, ${Object.keys(transit.stops).length} stops · places: ${places.length} (${places.filter(p => p.img).length} with photo) · cameras: ${cameras.length}`);
+console.log(`transit: ${transit.lines.length} lines, ${Object.keys(transit.stops).length} stops · places: ${places.length} (${places.filter(p => p.img).length} with photo) · cameras: ${cameras.length} · metro exits: ${exits.length}`);

@@ -4,7 +4,7 @@ import { fmt, dist, headwayAt, nextArrivals, planTrip, loadTransit, FARE } from 
 import { parseHours, isOpenAt } from './hours.js';
 import { sticker, metroEmblem, cameraSign, CAMERA_ICON } from './icons.js';
 
-const [transitJson, osmPlaces, CAMERAS] = await Promise.all(['data/transit.json', 'data/places.json', 'data/cameras.json'].map(u => fetch(u).then(r => r.json())));
+const [transitJson, osmPlaces, CAMERAS, EXITS] = await Promise.all(['data/transit.json', 'data/places.json', 'data/cameras.json', 'data/exits.json'].map(u => fetch(u).then(r => r.json())));
 const LINES = loadTransit(transitJson);
 const places = [...demoPlaces, ...osmPlaces];
 
@@ -102,7 +102,7 @@ function buildLayerControl() {
 const stopDot = (s, color, r) => L.circleMarker([s[2], s[3]], { radius: r, color, weight: 3, fillColor: '#fff', fillOpacity: 1, bubblingMouseEvents: false })
   .bindTooltip(() => tr(s[1])).on('click', () => go(viewStop, s[0]));
 const pathOf = l => l.path || l.stops.map(s => [s[2], s[3]]);
-for (const l of LINES) L.polyline(pathOf(l), l.type === 'metro' ? { color: l.color, weight: 5, opacity: .9 } : { color: l.color, weight: 2.5, opacity: .6 }).addTo(l.type === 'metro' ? metroLayer : busLayer);
+for (const l of LINES) if (l.type !== 'metro') L.polyline(pathOf(l), { color: l.color, weight: 2.5, opacity: .6 }).addTo(busLayer);
 
 // ---------- Map markers: metro emblem, bus stop signs, place pins, cameras — drawn only for the visible area ----------
 // Detail grows with zoom: metro from 12, bus stops from 16, labels from 17 (CSS keys off data-z on the map).
@@ -118,7 +118,34 @@ for (const s of STOPS.values()) if (isMetroStop(s)) {
   if (!METRO_ST.has(k)) METRO_ST.set(k, { s, ll: [s.stop[2], s.stop[3]], colors: new Set() });
   s.lines.forEach(l => l.line.type === 'metro' && METRO_ST.get(k).colors.add(l.line.color));
 }
+// Metro exits (OSM subway_entrance) → nearest station within 400 m, numbered clockwise from north.
+// ponytail: Tashkent exits have no official numbers, ours are positional; OSM ref wins once mappers add it.
+const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+const bearing = (a, b) => (Math.atan2((b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]) * 180 / Math.PI + 360) % 360;
+for (const m of METRO_ST.values()) m.exits = [];
+for (const [lat, lon, ref] of EXITS) {
+  let best = null, bd = 400;
+  for (const m of METRO_ST.values()) { const d = dist(m.ll, [lat, lon]); if (d < bd) { bd = d; best = m; } }
+  best?.exits.push({ ll: [lat, lon], ref, deg: bearing(best.ll, [lat, lon]) });
+}
+for (const m of METRO_ST.values()) m.exits.sort((a, b) => a.deg - b.deg).forEach((e, i) => { e.n = e.ref || String(i + 1); e.arrow = ARROWS[Math.round(e.deg / 45) % 8]; });
+// The exit of a metro stop closest to where you're heading next.
+const bestExit = (stop, target) => METRO_ST.get(norm(stop[1].uz))?.exits.reduce((a, e) => !a || dist(e.ll, target) < dist(a.ll, target) ? e : a, null);
+// Platform body: the stretch of track ±70 m around the station, drawn thick at street zoom (like Kakao/Naver).
+function stationBody(m) {
+  return m.body ??= m.s.lines.filter(l => l.line.type === 'metro').map(({ line }) => {
+    const p = pathOf(line);
+    let i = 0;
+    p.forEach((q, j) => { if (dist(q, m.ll) < dist(p[i], m.ll)) i = j; });
+    const walk = step => { const out = []; let d = 0; for (let j = i; j >= 0 && j < p.length && d < 70; j += step) { if (out.length) d += dist(out.at(-1), p[j]); out.push(p[j]); } return out; };
+    return { color: line.color, ll: [...walk(-1).reverse(), ...walk(1).slice(1)] };
+  });
+}
+const stationDot = colors => `<i class="sdot st" style="--c:${colors[0]};--c2:${colors[1] || colors[0]}"></i>`;
+const exitSign = n => `<i class="exs">${esc(n)}</i>`;
 const stationsLayer = L.layerGroup().addTo(map), camLayer = L.layerGroup();
+const metroPolys = LINES.filter(l => l.type === 'metro').map(l => L.polyline(pathOf(l), { color: l.color, interactive: false }).addTo(metroLayer));
+let curTab = null;
 let catFilter = null, placesAuto = true, syncing = false, selected = null, camUser = false;
 const pinOf = p => sticker(p.cat, categories[p.cat].color, 'pin');
 function renderStickers() {
@@ -134,9 +161,22 @@ function renderStickers() {
   };
   const selP = PLACES.get(selected);
   if (selP && !selP.demo) { free([selP.lat, selP.lon]); stickerMarker([selP.lat, selP.lon], pinOf(selP), placeName(selP), () => {}, { pin: true, sel: true }).addTo(placesLayer); }
-  if (z >= 12) for (const m of METRO_ST.values()) if (b.contains(m.ll)) { free(m.ll); // metro always shown; still reserves its area
+  // Metro, Kakao-style: thin coloured lines + small ring stations from afar; the "M" emblem only when zoomed in
+  // (or on the Subway tab); at street zoom the platform body, "legs" to each exit and numbered exit signs.
+  const subway = curTab === 'subway';
+  metroPolys.forEach(p => p.setStyle({ weight: subway ? 6 : z >= 15 ? 5 : 3, opacity: subway ? .9 : .55 }));
+  if (z >= 11) for (const m of METRO_ST.values()) if (b.contains(m.ll)) { free(m.ll); // metro always shown; still reserves its area
     const sel = !!selected && STOPS.has(selected) && stationOf(m.s.stop[0]).some(o => o.stop[0] === selected);
-    stickerMarker(m.ll, metroEmblem([...m.colors][0], 'st'), tr(m.s.stop[1]), () => go(viewStop, m.s.stop[0]), { size: 26, z: 500, sel }).addTo(stationsLayer);
+    const colors = [...m.colors], name = tr(m.s.stop[1]);
+    if (z >= 17) {
+      for (const seg of stationBody(m)) L.polyline(seg.ll, { color: seg.color, weight: 20, opacity: .45, lineCap: 'round', interactive: false }).addTo(stationsLayer);
+      for (const e of m.exits) {
+        L.polyline([m.ll, e.ll], { color: colors[0], weight: 5, opacity: .75, interactive: false }).addTo(stationsLayer);
+        stickerMarker(e.ll, exitSign(e.n), z >= 18 ? `${t('exit')} ${e.n} ${e.arrow}` : '', () => toast(`${name} · ${t('exit')} ${e.n} ${e.arrow}`), { size: 22, z: 600 }).addTo(stationsLayer);
+      }
+    }
+    const big = z >= 16 || subway || sel;
+    stickerMarker(m.ll, big ? metroEmblem(colors[0], 'st') : stationDot(colors), name, () => go(viewStop, m.s.stop[0]), { size: big ? 26 : 13, z: 500, sel }).addTo(stationsLayer);
   }
   if (z >= 16 && !catFilter) for (const s of STOPS.values()) if (!isMetroStop(s) && b.contains([s.stop[2], s.stop[3]]) && (s.stop[0] === selected || free([s.stop[2], s.stop[3]])))
     stickerMarker([s.stop[2], s.stop[3]], BUS_ICON, z >= 18 || s.stop[0] === selected ? tr(s.stop[1]) : '', () => go(viewStop, s.stop[0]), { size: 20, z: 300, sel: s.stop[0] === selected }).addTo(stationsLayer);
@@ -154,9 +194,9 @@ for (const p of demoPlaces) L.marker([p.lat, p.lon], {
   title: p.name, zIndexOffset: 800,
 }).on('click', () => go(viewPlace, p.id)).addTo(demoLayer);
 
-// Metro lines clutter the city map: shown on the Subway tab (lines, stations) or when the user ticks the layer.
+// Metro lines: thin on the city map, bold on the Subway tab; the layer control can hide them.
 // Cameras: for drivers — car directions, the Cameras chip, or the layer control.
-let metroUser = false;
+let metroUser = true; // thin lines always on (Kakao-style); bold on the Subway tab
 function syncLayer(layer, want) {
   syncing = true;
   if (want !== map.hasLayer(layer)) want ? layer.addTo(map) : layer.remove();
@@ -193,7 +233,8 @@ function go(view, ...args) {
   $('#panel').scrollTop = 0;
   const tab = view.tabOf?.(...args) ?? view.tab;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  syncMetro(tab === 'subway');
+  curTab = tab;
+  syncMetro(false);
   syncCams();
   selected = view === viewPlace || view === viewStop ? args[0] : null;
   renderStickers();
@@ -515,6 +556,7 @@ viewLine.mount = id => {
   map.fitBounds(pl.getBounds(), pad());
 };
 
+const exitsHtml = s => { const ex = isMetroStop(s) && METRO_ST.get(norm(s.stop[1].uz))?.exits; return ex?.length ? `<h3>${t('exit')}</h3><div class="exits">${ex.map(e => `<button class="chip" data-act="exitGo" data-lat="${e.ll[0]}" data-lon="${e.ll[1]}">${exitSign(e.n)} ${e.arrow}</button>`).join('')}</div><p class="muted small">${t('exitsNote')}</p>` : ''; };
 function viewStop(id) {
   const s = STOPS.get(id), station = stationOf(id);
   const rows = departuresAt(station, 3).map(({ line, arr }) => `<li data-act="line" data-id="${line.id}">${badge(line)}<div><b>→ ${esc(tr(line.stops.at(-1)[1]))}</b>
@@ -530,13 +572,14 @@ function viewStop(id) {
     </div>
     <p class="muted small">${t('next')} · <span class="tag est">${t('intervalsEstimated')}</span></p>
     <ul class="list">${rows.join('') || `<li class="muted">—</li>`}</ul>
+    ${exitsHtml(s)}
     ${near.length ? `<h3>${t('nearbyStops')}</h3><ul class="list">${near.map(stopRow).join('')}</ul>` : ''}`;
 }
 viewStop.tabOf = id => isMetroStop(STOPS.get(id)) ? 'subway' : 'bus'; viewStop.live = true;
 viewStop.mount = id => {
   for (const o of stationOf(id)) L.circleMarker([o.stop[2], o.stop[3]], { radius: 14, color: '#ffb300', weight: 3, fillOpacity: .2 }).addTo(focus);
   const s = STOPS.get(id).stop;
-  map.flyTo([s[2], s[3]], Math.max(map.getZoom(), 16));
+  map.flyTo([s[2], s[3]], Math.max(map.getZoom(), isMetroStop(STOPS.get(id)) ? 17 : 16));
 };
 
 // ---------- Full subway map (schematic SVG laid out from real station positions) ----------
@@ -627,13 +670,14 @@ function tripCard(trip, i) {
     ? `<div class="w" style="width:${part(l) / total * 100}%">${Math.round(l.dur)}</div>`
     : `<div style="width:${part(l) / total * 100}%;background:${l.line.color}">${esc(l.line.ref)}</div>`).join('');
   const tl = [];
-  for (const l of trip.legs) {
-    if (l.kind === 'walk') { if (l.m >= 30) tl.push(`<li class="walk"><i></i>🚶 ${t('walkShort')} ${fmtDist(l.m)} · ${Math.ceil(l.dur)} ${t('min')}</li>`); continue; }
-    if (l.noService) { tl.push(`<li style="--lc:${l.line.color}"><i></i>${badge(l.line)} <span class="bad">${t('noService')}</span></li>`); continue; }
+  trip.legs.forEach((l, li) => {
+    if (l.kind === 'walk') { if (l.m >= 30) tl.push(`<li class="walk"><i></i>🚶 ${t('walkShort')} ${fmtDist(l.m)} · ${Math.ceil(l.dur)} ${t('min')}</li>`); return; }
+    if (l.noService) { tl.push(`<li style="--lc:${l.line.color}"><i></i>${badge(l.line)} <span class="bad">${t('noService')}</span></li>`); return; }
     tl.push(`<li style="--lc:${l.line.color}"><i></i><b>${esc(tr(l.stops[0][1]))}</b> ${badge(l.line)}${(l.alts || []).map(badge).join('')} <span class="arr">${inMin(l.start)}</span>
       <small>${t('towards').replace('{x}', esc(tr(l.headsign)))}${sel ? ` · ${t('next')}: ${l.upcoming.map(fmt).join(', ')} · ${l.stops.length - 1} ${t('stopsCount')} · ${Math.round(l.dur)} ${t('min')}` : ''}</small></li>`);
-    tl.push(`<li class="walk"><i style="border-color:${l.line.color}"></i>${esc(tr(l.stops.at(-1)[1]))} <small>${t('getOff')}</small></li>`);
-  }
+    const nx = trip.legs[li + 1], ex = l.line.type === 'metro' && nx?.kind === 'walk' && bestExit(l.stops.at(-1), nx.to);
+    tl.push(`<li class="walk"><i style="border-color:${l.line.color}"></i>${esc(tr(l.stops.at(-1)[1]))} <small>${t('getOff')}</small>${ex ? ` <span class="exhint">${exitSign(ex.n)} ${t('useExit').replace('{n}', ex.n)} ${ex.arrow}</span>` : ''}</li>`);
+  });
   tl.push(`<li><i style="border-color:#e53935"></i><b>${esc(dir.to.label)}</b> <small>${t('arrive')} ${fmt(trip.arrive)}</small></li>`);
   return `<div class="route ${sel ? 'on' : ''}" data-act="selTrip" data-v="${i}">
     <div class="route-h"><b>${dur(trip.total)}</b>
@@ -799,6 +843,7 @@ const actions = {
   mode: d => { dir.mode = d.v; reroute(); },
   photo: (d, el) => el.closest('figure').classList.toggle('zoom'),
   delPhoto: d => { const all = store.get('photos', {}); all[d.id]?.splice(+d.i, 1); store.set('photos', all); rerender(); },
+  exitGo: d => map.flyTo([+d.lat, +d.lon], 18),
   cams: () => { camUser = !camUser; syncCams(); renderChips(); if (camUser && map.getZoom() < 12) map.setZoom(13); toast(t('cameras') + (camUser ? ' ✓' : ' ✕')); },
   rtab: d => { dir.rtab = d.v; dir.sel = Math.max(0, dir.result.findIndex(x => d.v === 'all' || x.kind === d.v)); rerenderDir(); },
   selTrip: d => { dir.sel = +d.v; rerenderDir(); },
