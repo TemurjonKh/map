@@ -83,11 +83,10 @@ const baseLayers = {
   hybrid: L.layerGroup([esri('World_Imagery'), esri('Reference/World_Transportation'), esri('Reference/World_Boundaries_and_Places')]),
 };
 map.attributionControl.addAttribution('Transit & places © OpenStreetMap contributors (ODbL)');
-const metroLayer = L.layerGroup(), busLayer = L.layerGroup(), placesLayer = L.layerGroup(), demoLayer = L.layerGroup();
+const metroLayer = L.layerGroup(), busLayer = L.layerGroup(), placesLayer = L.layerGroup();
 const focus = L.layerGroup().addTo(map);
 let currentBase = store.get('base', 'map');
 baseLayers[currentBase].addTo(map);
-demoLayer.addTo(map);
 map.on('baselayerchange', e => { currentBase = Object.keys(baseLayers).find(k => baseLayers[k] === e.layer); store.set('base', currentBase); });
 
 let layerCtl;
@@ -147,53 +146,64 @@ const stationsLayer = L.layerGroup().addTo(map), camLayer = L.layerGroup();
 const metroPolys = LINES.filter(l => l.type === 'metro').map(l => L.polyline(pathOf(l), { color: l.color, interactive: false }).addTo(metroLayer));
 let curTab = null;
 let catFilter = null, placesAuto = true, syncing = false, selected = null, camUser = false;
-const pinOf = p => sticker(p.cat, categories[p.cat].color, 'pin');
 function renderStickers() {
   const z = map.getZoom(), b = map.getBounds().pad(0.15), c = here();
-  map.getContainer().dataset.z = z >= 17 ? 'hi' : z >= 14 ? 'mid' : 'lo';
+  map.getContainer().dataset.z = z >= 18 ? 'max' : z >= 17 ? 'hi' : z >= 14 ? 'mid' : 'lo';
   stationsLayer.clearLayers(); placesLayer.clearLayers(); camLayer.clearLayers();
-  // Declutter: one marker per screen area, first come first served (selected, metro, bus stops, places).
-  const cell = z >= 18 ? 18 : z >= 16 ? 24 : 30, taken = new Set();
-  const free = ll => {
-    const p = map.latLngToContainerPoint(ll), x = Math.floor(p.x / cell), y = Math.floor(p.y / cell);
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (taken.has((x + dx) + ',' + (y + dy))) return false;
-    return taken.add(x + ',' + y);
+  // Kakao-style declutter: icons get smaller as you zoom in, so more fit. Each marker reserves its icon box and,
+  // if there's room, its name box; no room for the name → icon only; no room for the icon → skipped.
+  // Order = priority: selected, metro, bus stops, bookable places, then places nearest the centre.
+  const S = z >= 18 ? 17 : z >= 17 ? 18 : z >= 16 ? 19 : 20, boxes = [];
+  const hit = r => boxes.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
+  // → null: skip it, '': icon only, label: icon + name. force: always draw (selected, metro).
+  const place = (ll, size, label, force = false) => {
+    const p = map.latLngToContainerPoint(ll), h = size / 2 + 1, icon = [p.x - h, p.y - h, p.x + h, p.y + h];
+    if (!force && hit(icon)) return null;
+    boxes.push(icon);
+    if (!label) return '';
+    const lab = [p.x + h, p.y - 8, p.x + h + 6 + label.length * (z >= 18 ? 6.2 : z >= 17 ? 6.5 : 7), p.y + 8];
+    if (hit(lab)) return '';
+    boxes.push(lab);
+    return label;
   };
   const selP = PLACES.get(selected);
-  if (selP && !selP.demo) { free([selP.lat, selP.lon]); stickerMarker([selP.lat, selP.lon], pinOf(selP), placeName(selP), () => {}, { pin: true, sel: true }).addTo(placesLayer); }
+  if (selP) { place([selP.lat, selP.lon], 30, placeName(selP), true); stickerMarker([selP.lat, selP.lon], sticker(selP.cat, categories[selP.cat].color, 'pin'), placeName(selP), () => {}, { size: 26, pin: true, sel: true }).addTo(placesLayer); }
   // Metro, Kakao-style: thin coloured lines + small ring stations from afar; the "M" emblem only when zoomed in
   // (or on the Subway tab); at street zoom the platform body, "legs" to each exit and numbered exit signs.
   const subway = curTab === 'subway';
   metroPolys.forEach(p => p.setStyle({ weight: subway ? 6 : z >= 15 ? 5 : 3, opacity: subway ? .9 : .55 }));
-  if (z >= 11) for (const m of METRO_ST.values()) if (b.contains(m.ll)) { free(m.ll); // metro always shown; still reserves its area
+  if (z >= 11) for (const m of METRO_ST.values()) if (b.contains(m.ll)) {
     const sel = !!selected && STOPS.has(selected) && stationOf(m.s.stop[0]).some(o => o.stop[0] === selected);
-    const colors = [...m.colors], name = tr(m.s.stop[1]);
+    const colors = [...m.colors], name = tr(m.s.stop[1]), big = z >= 16 || subway || sel, size = big ? 24 : 13;
+    const lbl = place(m.ll, size, z >= 13 || subway ? name : '', true);
     if (z >= 17) {
       for (const seg of stationBody(m)) L.polyline(seg.ll, { color: seg.color, weight: 20, opacity: .45, lineCap: 'round', interactive: false }).addTo(stationsLayer);
       for (const e of m.exits) {
         L.polyline([m.ll, e.ll], { color: colors[0], weight: 5, opacity: .75, interactive: false }).addTo(stationsLayer);
-        stickerMarker(e.ll, exitSign(e.n), z >= 18 ? `${t('exit')} ${e.n} ${e.arrow}` : '', () => toast(`${name} · ${t('exit')} ${e.n} ${e.arrow}`), { size: 22, z: 600 }).addTo(stationsLayer);
+        const el = place(e.ll, 20, z >= 18 ? `${t('exit')} ${e.n} ${e.arrow}` : '', true);
+        stickerMarker(e.ll, exitSign(e.n), el, () => toast(`${name} · ${t('exit')} ${e.n} ${e.arrow}`), { size: 20, z: 600 }).addTo(stationsLayer);
       }
     }
-    const big = z >= 16 || subway || sel;
-    stickerMarker(m.ll, big ? metroEmblem(colors[0], 'st') : stationDot(colors), name, () => go(viewStop, m.s.stop[0]), { size: big ? 26 : 13, z: 500, sel }).addTo(stationsLayer);
+    stickerMarker(m.ll, big ? metroEmblem(colors[0], 'st') : stationDot(colors), lbl, () => go(viewStop, m.s.stop[0]), { size, z: 500, sel }).addTo(stationsLayer);
   }
-  if (z >= 16 && !catFilter) for (const s of STOPS.values()) if (!isMetroStop(s) && b.contains([s.stop[2], s.stop[3]]) && (s.stop[0] === selected || free([s.stop[2], s.stop[3]])))
-    stickerMarker([s.stop[2], s.stop[3]], BUS_ICON, z >= 18 || s.stop[0] === selected ? tr(s.stop[1]) : '', () => go(viewStop, s.stop[0]), { size: 20, z: 300, sel: s.stop[0] === selected }).addTo(stationsLayer);
-  syncLayer(demoLayer, placesAuto && z >= (catFilter ? 12 : 15)); // demo booking places follow the same zoom rule
+  if (z >= 16 && !catFilter) for (const s of STOPS.values()) {
+    const ll = [s.stop[2], s.stop[3]], sel = s.stop[0] === selected;
+    if (isMetroStop(s) || !b.contains(ll)) continue;
+    const lbl = place(ll, S, z >= 17 || sel ? tr(s.stop[1]) : '', sel);
+    if (lbl !== null) stickerMarker(ll, BUS_ICON, lbl, () => go(viewStop, s.stop[0]), { size: S, z: 300, sel }).addTo(stationsLayer);
+  }
   if (placesAuto && z >= (catFilter ? 12 : 15)) {
-    const vis = osmPlaces.filter(p => p !== selP && (catFilter ? p.cat === catFilter : categories[p.cat].poi) && b.contains([p.lat, p.lon]));
-    vis.sort((p, q) => dist(c, [p.lat, p.lon]) - dist(c, [q.lat, q.lon])); // nearest to the centre win a crowded area
-    for (const p of vis) if (free([p.lat, p.lon])) stickerMarker([p.lat, p.lon], pinOf(p), p.name ? placeName(p) : '', () => go(viewPlace, p.id), { pin: true }).addTo(placesLayer);
+    const ok = p => p !== selP && (catFilter ? p.cat === catFilter : categories[p.cat].poi) && b.contains([p.lat, p.lon]);
+    const vis = osmPlaces.filter(ok).sort((p, q) => dist(c, [p.lat, p.lon]) - dist(c, [q.lat, q.lon])); // nearest to the centre win
+    for (const p of [...demoPlaces.filter(ok), ...vis]) {
+      const lbl = place([p.lat, p.lon], S, p.name ? placeName(p) : '');
+      if (lbl !== null) stickerMarker([p.lat, p.lon], sticker(p.cat, categories[p.cat].color), lbl, () => go(viewPlace, p.id), { size: S, z: p.demo ? 400 : 0 }).addTo(placesLayer);
+    }
   }
   if (z >= 12) for (const [lat, lon, kind, limit] of CAMERAS) if ((kind !== 'cctv' || z >= 15) && b.contains([lat, lon]))
     stickerMarker([lat, lon], cameraSign(kind, limit), z >= 17 ? t('cam_' + kind) + (limit ? ` ${limit} ${t('kmh')}` : '') : '', () => toast(t('cam_' + kind) + (limit ? ` · ${limit} ${t('kmh')}` : '')), { size: kind === 'cctv' ? 20 : 26, z: 900 }).addTo(camLayer);
 }
 map.on('moveend', renderStickers);
-for (const p of demoPlaces) L.marker([p.lat, p.lon], {
-  icon: L.divIcon({ className: 'mk', iconSize: [32, 32], iconAnchor: [16, 38], html: sticker(p.cat, categories[p.cat].color, 'pin big') + `<b class="lbl">${esc(p.name)}</b>` }),
-  title: p.name, zIndexOffset: 800,
-}).on('click', () => go(viewPlace, p.id)).addTo(demoLayer);
 
 // Metro lines: thin on the city map, bold on the Subway tab; the layer control can hide them.
 // Cameras: for drivers — car directions, the Cameras chip, or the layer control.
