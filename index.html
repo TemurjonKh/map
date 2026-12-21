@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Toshkent Xarita</title>
+<meta name="theme-color" content="#1a73e8">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+<nav id="chips" aria-label="Categories"></nav>
+
+<section id="sheet">
+  <header class="appbar">
+    <button class="grip" data-act="sheet" aria-label="Expand"></button>
+    <div class="brand"><img src="icon.svg" alt=""><b data-i18n="brand"></b></div>
+    <select id="lang" aria-label="Language">
+      <option value="uz">UZ</option><option value="ru">RU</option><option value="en">EN</option>
+    </select>
+    <nav id="tabs">
+      <button data-act="tab" data-tab="search" data-i18n="searchTab"></button>
+      <button data-act="tab" data-tab="directions" data-i18n="directions"></button>
+      <button data-act="tab" data-tab="bus" data-i18n="busTab"></button>
+      <button data-act="tab" data-tab="subway" data-i18n="subwayTab"></button>
+      <button data-act="tab" data-tab="my" data-i18n="myTab"></button>
+    </nav>
+  </header>
+  <div id="panel"></div>
+</section>
+
+<section id="metroMap" hidden>
+  <header>
+    <b data-i18n="subwayMap"></b>
+    <span class="spacer"></span>
+    <button class="btn small" data-act="metroZoom" data-v="-1" aria-label="Zoom out">−</button>
+    <button class="btn small" data-act="metroZoom" data-v="1" aria-label="Zoom in">+</button>
+    <button class="btn small" data-act="metroClose" data-i18n="close"></button>
+  </header>
+  <div id="metroCanvas"></div>
+</section>
+
+<button id="locate" data-act="locate" aria-label="My location">◎</button>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
