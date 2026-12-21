@@ -180,6 +180,7 @@ function renderStickers() {
   }
   if (z >= 16 && !catFilter) for (const s of STOPS.values()) if (!isMetroStop(s) && b.contains([s.stop[2], s.stop[3]]) && (s.stop[0] === selected || free([s.stop[2], s.stop[3]])))
     stickerMarker([s.stop[2], s.stop[3]], BUS_ICON, z >= 18 || s.stop[0] === selected ? tr(s.stop[1]) : '', () => go(viewStop, s.stop[0]), { size: 20, z: 300, sel: s.stop[0] === selected }).addTo(stationsLayer);
+  syncLayer(demoLayer, placesAuto && z >= (catFilter ? 12 : 15)); // demo booking places follow the same zoom rule
   if (placesAuto && z >= (catFilter ? 12 : 15)) {
     const vis = osmPlaces.filter(p => p !== selP && (catFilter ? p.cat === catFilter : categories[p.cat].poi) && b.contains([p.lat, p.lon]));
     vis.sort((p, q) => dist(c, [p.lat, p.lon]) - dist(c, [q.lat, q.lon])); // nearest to the centre win a crowded area
