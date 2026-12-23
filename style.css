@@ -10,12 +10,15 @@ a { color: var(--c); }
 .appbar { background: var(--c); color: #fff; display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 10px 14px 0; }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 19px; }
 .brand img { width: 26px; height: 26px; border-radius: 7px; box-shadow: 0 0 0 2px #fff6; }
-/* Flag language picker: the chosen flag is bright with a white ring, the others dimmed */
-#lang { display: flex; gap: 6px; }
-#lang button { border: 0; padding: 0; background: none; width: 30px; height: 20px; border-radius: 4px; overflow: hidden; opacity: .55; line-height: 0; transition: opacity .15s; }
-#lang button svg { width: 100%; height: 100%; display: block; }
-#lang button.on { opacity: 1; box-shadow: 0 0 0 2px #fff; }
-#lang button:hover { opacity: 1; }
+/* Language picker: compact pill with the current flag; tap → horizontal row of flags */
+#lang { position: relative; }
+#langBtn { display: flex; align-items: center; gap: 4px; border: 0; border-radius: 14px; padding: 4px 8px; background: #ffffff26; color: #fff; line-height: 0; }
+#langBtn svg, #langMenu svg { width: 28px; height: 19px; border-radius: 3px; display: block; box-shadow: 0 0 0 1px #0002; }
+#langBtn span { font-size: 11px; line-height: 1; }
+#langMenu { position: absolute; z-index: 1100; top: calc(100% + 6px); right: 0; display: flex; gap: 6px; padding: 8px; background: #fff; border-radius: 12px; box-shadow: 0 4px 16px #0004; }
+#langMenu[hidden] { display: none; }
+#langMenu button { border: 0; padding: 3px; background: none; border-radius: 6px; line-height: 0; }
+#langMenu button.on { box-shadow: 0 0 0 2px var(--c); }
 #tabs { grid-column: 1 / -1; display: flex; gap: 2px; margin-top: 10px; }
 #tabs button { flex: 1; border: 0; background: none; color: #ffffffd0; padding: 9px 0 11px; font-weight: 600; font-size: 15px; border-radius: 6px 6px 0 0; white-space: nowrap; }
 #tabs button.on { background: var(--bg); color: var(--c); }

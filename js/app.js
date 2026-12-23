@@ -2,7 +2,7 @@ import { demoPlaces, categories } from '../data/places.js';
 import { t, tr, lang, setLang } from './i18n.js';
 import { fmt, dist, headwayAt, nextArrivals, planTrip, loadTransit, FARE } from './transit.js';
 import { parseHours, isOpenAt } from './hours.js';
-import { sticker, metroEmblem, cameraSign, CAMERA_ICON } from './icons.js';
+import { sticker, metroEmblem, cameraSign, CAMERA_ICON, FLAGS } from './icons.js';
 
 const [transitJson, osmPlaces, CAMERAS, EXITS] = await Promise.all(['data/transit.json', 'data/places.json', 'data/cameras.json', 'data/exits.json'].map(u => fetch(u).then(r => r.json())));
 const LINES = loadTransit(transitJson);
@@ -888,7 +888,7 @@ function locate() {
 }
 
 const TURN = { left: 'turnLeft', 'sharp left': 'turnLeft', 'slight left': 'slightLeft', right: 'turnRight', 'sharp right': 'turnRight', 'slight right': 'slightRight', uturn: 'uturn', straight: 'goStraight' };
-const VOICE = { uz: 'uz-UZ', ru: 'ru-RU', en: 'en-US' };
+const VOICE = { uz: 'uz-UZ', ru: 'ru-RU', en: 'en-US', ko: 'ko-KR' };
 function say(text) {
   navigator.vibrate?.([200, 100, 200]);
   toast(text);
@@ -1072,10 +1072,14 @@ document.addEventListener('submit', async e => {
 // ---------- i18n ----------
 function applyLang() {
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
-  document.querySelectorAll('#lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === lang));
+  $('#langBtn').innerHTML = FLAGS[lang].svg + '<span>▾</span>';
+  $('#langMenu').innerHTML = Object.entries(FLAGS).map(([k, f]) => `<button data-lang="${k}" class="${k === lang ? 'on' : ''}" title="${f.name}" aria-label="${f.name}">${f.svg}</button>`).join('');
   buildLayerControl();
 }
-$('#lang').addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (!b || b.dataset.lang === lang) return; setLang(b.dataset.lang); applyLang(); tuneVector(); rerender(); if (!$('#metroMap').hidden) renderMetroMap(); });
+// Compact pill (current flag ▾) → tap → horizontal row of flags.
+$('#langBtn').addEventListener('click', e => { e.stopPropagation(); $('#langMenu').hidden = !$('#langMenu').hidden; });
+document.addEventListener('click', e => { if (!e.target.closest('#lang')) $('#langMenu').hidden = true; });
+$('#langMenu').addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (!b) return; $('#langMenu').hidden = true; if (b.dataset.lang === lang) return; setLang(b.dataset.lang); applyLang(); tuneVector(); rerender(); if (!$('#metroMap').hidden) renderMetroMap(); });
 
 setLang(lang);
 applyLang();
