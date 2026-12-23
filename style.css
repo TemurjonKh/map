@@ -10,13 +10,12 @@ a { color: var(--c); }
 .appbar { background: var(--c); color: #fff; display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 10px 14px 0; }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 19px; }
 .brand img { width: 26px; height: 26px; border-radius: 7px; box-shadow: 0 0 0 2px #fff6; }
-#lang { border: 0; border-radius: 14px; padding: 4px 8px; font-weight: 700; background: #ffffff26; color: #fff; }
+#lang { border: 0; border-radius: 14px; padding: 2px 6px; font-size: 22px; line-height: 1.2; background: #ffffff26; color: #fff; } /* flag picker */
 #lang option { color: #000; }
 #tabs { grid-column: 1 / -1; display: flex; gap: 2px; margin-top: 10px; }
 #tabs button { flex: 1; border: 0; background: none; color: #ffffffd0; padding: 9px 0 11px; font-weight: 600; font-size: 15px; border-radius: 6px 6px 0 0; white-space: nowrap; }
 #tabs button.on { background: var(--bg); color: var(--c); }
 #panel { overflow: auto; flex: 1; padding: 0 16px 24px; overscroll-behavior: contain; }
-.grip { display: none; }
 
 @media (min-width: 800px) {
   #sheet { top: 0; left: 0; bottom: 0; width: var(--w); }
@@ -24,16 +23,15 @@ a { color: var(--c); }
   .leaflet-left { left: var(--w); }
 }
 @media (max-width: 799px) {
-  #sheet { left: 0; right: 0; bottom: 0; height: var(--sh, 50vh); border-radius: 16px 16px 0 0; }
-  .appbar { padding-top: 0; border-radius: 16px 16px 0 0; touch-action: none; user-select: none; cursor: grab; } /* drag handle for the sheet */
+  :root { --sh: 45vh; } /* fixed sheet height (dvh = visible height on iPhone, where the browser bars come and go) */
+  @supports (height: 1dvh) { :root { --sh: 45dvh; } }
+  #sheet { left: 0; right: 0; bottom: 0; height: var(--sh); border-radius: 16px 16px 0 0; }
+  .appbar { border-radius: 16px 16px 0 0; }
   #panel { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
-  .grip { display: block; grid-column: 1 / -1; border: 0; background: none; padding: 7px 0 3px; }
-  .grip::before { content: ""; display: block; margin: auto; width: 40px; height: 5px; border-radius: 3px; background: #ffffff90; }
   .brand { font-size: 16px; } .brand img { width: 22px; height: 22px; }
   #tabs button { font-size: 14px; }
   #locate { right: 10px; bottom: calc(var(--sh, 50vh) + 34px); transition: bottom .22s ease-out; } /* clears the map credits line */
   .leaflet-top.leaflet-right { top: calc(4px + env(safe-area-inset-top)); }
-  #chips, #nav { top: calc(10px + env(safe-area-inset-top)); }
   .leaflet-bottom { bottom: var(--sh, 50vh); transition: bottom .22s ease-out; } /* map credits stay visible above the sheet */
   .leaflet-control-attribution { font-size: 9px; line-height: 1.3; max-width: 100vw; white-space: normal; background: #fffc !important; }
 }
@@ -195,7 +193,7 @@ code { font-size: 13px; background: #f3f3f3; padding: 1px 5px; border-radius: 4p
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* Category chips floating over the map; right gap keeps the zoom/layer controls clear */
-#chips { position: fixed; z-index: 900; top: 10px; left: 10px; right: 64px; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+#chips { position: fixed; z-index: 900; top: calc(10px + env(safe-area-inset-top)); left: 10px; right: 64px; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
 #chips::-webkit-scrollbar { display: none; }
 @media (min-width: 800px) { #chips { left: calc(var(--w) + 12px); } }
 .chip { flex: none; border: 0; border-radius: 18px; padding: 7px 12px; background: var(--bg); color: var(--fg); font: inherit; font-size: 14.5px; box-shadow: 0 1px 5px #0003; cursor: pointer; white-space: nowrap; }
@@ -281,7 +279,7 @@ h2 { flex-wrap: nowrap; } h2 .nm { flex: 1; min-width: 0; } h2 .tag { flex: none
 @keyframes pulse { 70% { box-shadow: 0 0 0 14px #1e88e500; } 100% { box-shadow: 0 0 0 0 #1e88e500; } }
 
 /* Navigate banner */
-#nav { position: fixed; z-index: 1500; top: 10px; left: 10px; right: 64px; display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+#nav { position: fixed; z-index: 1500; top: calc(10px + env(safe-area-inset-top)); left: 10px; right: 64px; display: flex; align-items: center; gap: 12px; padding: 12px 14px;
   background: #0b57d0; color: #fff; border-radius: 14px; box-shadow: 0 4px 14px #0005; }
 #nav[hidden] { display: none; }
 @media (min-width: 800px) { #nav { left: calc(var(--w) + 12px); max-width: 560px; } }

@@ -258,9 +258,7 @@ function camerasAlong(ll, kinds = ['speed', 'redlight', 'traffic']) {
 // ---------- View router ----------
 let current = null;
 function go(view, ...args) {
-  const prev = current?.view;
   current = { view, args };
-  if (prev && prev !== view && !isDesktop() && [viewPlace, viewStop, viewLine].includes(view)) snapSheet(1); // detail → half
   focus.clearLayers();
   $('#panel').innerHTML = view(...args) ?? '';
   view.mount?.(...args);
@@ -952,7 +950,6 @@ function renderNav(d = Infinity) {
 function startNav() {
   nav = buildNav(); if (!nav) return;
   $('#nav').hidden = false; document.body.classList.add('navigating');
-  if (!isDesktop()) snapSheet(0); // the map matters while navigating
   watchMe(); renderNav();
   // Every 5 s: ask for a fresh fix (some phones deliver watch updates slowly) and tick, so timetable-based metro alerts fire without GPS.
   nav.timer = setInterval(() => { if (!nav) return; navigator.geolocation?.getCurrentPosition(onFix, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 4000 }); navTick(); }, 5000);
@@ -1021,46 +1018,12 @@ const actions = {
   metroClose: () => { $('#metroMap').hidden = true; },
   metroZoom: d => { metroZoom = Math.min(3, Math.max(.6, metroZoom * (d.v > 0 ? 1.3 : 1 / 1.3))); renderMetroMap(); },
   locate: () => locate().then(ll => flyTo(ll, 16), () => {}), // also starts the live blue dot
-  sheet: () => snapSheet(sheetH >= SNAPS()[2] - 5 ? 0 : sheetH >= SNAPS()[1] - 5 ? 2 : 1), // tap the grip: peek → half → full → peek
 };
-// ---------- Phone bottom sheet (Kakao/Naver style): drag the blue header between peek / half / full ----------
-// Auto: panning the map or navigating → peek; opening a place/stop/route → half; typing a search → full.
-const sheetEl = $('#sheet');
-const SNAPS = () => [128, Math.round(innerHeight * .5), innerHeight - 60];
+// ---------- Phone bottom sheet: fixed at 45% of the screen (user choice: no dragging) ----------
 let sheetH = 0;
-function setSheet(h, anim = true) {
-  if (isDesktop()) { sheetEl.style.height = ''; return; }
-  sheetH = Math.round(Math.max(SNAPS()[0], Math.min(SNAPS()[2], h)));
-  sheetEl.style.transition = anim ? 'height .22s ease-out' : 'none';
-  sheetEl.style.height = sheetH + 'px';
-  document.documentElement.style.setProperty('--sh', sheetH + 'px');
-}
-const snapSheet = k => setSheet(SNAPS()[k]);
-{
-  let y0 = null, h0 = 0, moved = false, lastY = 0, lastT = 0, v = 0;
-  const head = sheetEl.querySelector('.appbar');
-  head.addEventListener('pointerdown', e => { if (isDesktop() || e.target.closest('select')) return; y0 = lastY = e.clientY; lastT = e.timeStamp; h0 = sheetH; moved = false; });
-  addEventListener('pointermove', e => {
-    if (y0 == null) return;
-    if (Math.abs(e.clientY - y0) > 8) moved = true;
-    if (!moved) return;
-    v = (e.clientY - lastY) / Math.max(1, e.timeStamp - lastT); lastY = e.clientY; lastT = e.timeStamp;
-    setSheet(h0 - (e.clientY - y0), false);
-  });
-  addEventListener('pointerup', () => {
-    if (y0 == null) return;
-    y0 = null;
-    if (!moved) return;
-    const s = SNAPS(), i = s.findIndex(x => x >= sheetH); // fling picks the next snap in that direction
-    if (Math.abs(v) > .5) setSheet(v < 0 ? s[Math.min(2, i < 0 ? 2 : i)] : s[Math.max(0, (i < 0 ? 3 : i) - 1)]);
-    else setSheet(s.reduce((a, b) => Math.abs(b - sheetH) < Math.abs(a - sheetH) ? b : a));
-  });
-  // A drag that started on a tab must not also switch tabs.
-  head.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
-}
-addEventListener('resize', () => setSheet(sheetH || SNAPS()[1], false));
-setSheet(SNAPS()[1], false);
-map.on('dragstart', () => { if (!isDesktop() && sheetH > SNAPS()[0]) snapSheet(0); });
+const measureSheet = () => { sheetH = isDesktop() ? 0 : $('#sheet').getBoundingClientRect().height; };
+addEventListener('resize', measureSheet);
+measureSheet();
 
 const DETAIL = new Set(['place', 'stop', 'line', 'result']);
 document.addEventListener('click', e => {
@@ -1079,7 +1042,6 @@ document.addEventListener('input', e => {
   else if (el.id === 'subQ') { subSearch.q = el.value; refreshBody(); }
   else if (el.dataset.od) { dir.field = el.dataset.od; dir.q = el.value; dir.geo = []; odSuggest(); }
 });
-document.addEventListener('focusin', e => { if (e.target.matches('input[type=search], .od-box input')) snapSheet(2); });
 document.addEventListener('focusin', e => { if (e.target.dataset?.od) { dir.field = e.target.dataset.od; dir.q = ''; dir.geo = []; odSuggest(); } });
 document.addEventListener('keydown', async e => {
   if (e.key === 'Escape') { dir.field = null; myPick = null; odSuggest(); }
