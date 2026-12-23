@@ -162,6 +162,19 @@ function stationBody(m) {
     return { color: line.color, ll: [...walk(-1).reverse(), ...walk(1).slice(1)] };
   });
 }
+// Kakao-style exit corridor: out of the platform at a right angle, one 90° turn, then along the track to the exit.
+// Local metres around the station: u = track direction, v = perpendicular.
+function corridor(m, e) {
+  const body = stationBody(m)[0]?.ll, k = Math.cos(m.ll[0] * Math.PI / 180), M = 111320;
+  const xy = ll => [(ll[1] - m.ll[1]) * M * k, (ll[0] - m.ll[0]) * M];
+  const ll = ([x, y]) => [m.ll[0] + y / M, m.ll[1] + x / (M * k)];
+  if (!body || body.length < 2) return [m.ll, e.ll];
+  const [ax, ay] = xy(body[0]), [bx, by] = xy(body.at(-1)), n = Math.hypot(bx - ax, by - ay) || 1, u = [(bx - ax) / n, (by - ay) / n];
+  const [ex, ey] = xy(e.ll), a = ex * u[0] + ey * u[1], d = ex * -u[1] + ey * u[0];
+  const a0 = Math.max(-40, Math.min(40, a * 0.4)); // leave the platform near its middle, never past its ends
+  const at = (s, t) => ll([s * u[0] - t * u[1], s * u[1] + t * u[0]]);
+  return [at(a0, 0), at(a0, d), e.ll];
+}
 const stationDot = colors => `<i class="sdot st" style="--c:${colors[0]};--c2:${colors[1] || colors[0]}"></i>`;
 const exitSign = n => `<i class="exs">${esc(n)}</i>`;
 const stationsLayer = L.layerGroup().addTo(map), camLayer = L.layerGroup();
@@ -199,12 +212,14 @@ function renderStickers() {
     const colors = [...m.colors], name = tr(m.s.stop[1]), big = z >= 16 || subway || sel, size = big ? 24 : 13;
     const lbl = place(m.ll, size, z >= 13 || subway ? name : '', true);
     if (z >= 17) {
-      for (const seg of stationBody(m)) L.polyline(seg.ll, { color: seg.color, weight: 20, opacity: .45, lineCap: 'round', interactive: false }).addTo(stationsLayer);
       for (const e of m.exits) {
-        L.polyline([m.ll, e.ll], { color: colors[0], weight: 5, opacity: .75, interactive: false }).addTo(stationsLayer);
+        const path = corridor(m, e);
+        L.polyline(path, { color: '#fff', weight: 9, opacity: .9, lineJoin: 'round', lineCap: 'round', interactive: false }).addTo(stationsLayer);
+        L.polyline(path, { color: colors[0], weight: 5, opacity: .8, lineJoin: 'round', lineCap: 'round', interactive: false }).addTo(stationsLayer);
         const el = place(e.ll, 20, z >= 18 ? `${t('exit')} ${e.n} ${e.arrow}` : '', true);
         stickerMarker(e.ll, exitSign(e.n), el, () => toast(`${name} · ${t('exit')} ${e.n} ${e.arrow}`), { size: 20, z: 600 }).addTo(stationsLayer);
       }
+      for (const seg of stationBody(m)) L.polyline(seg.ll, { color: seg.color, weight: 20, opacity: .55, lineCap: 'round', interactive: false }).addTo(stationsLayer);
     }
     stickerMarker(m.ll, big ? metroEmblem(colors[0], 'st') : stationDot(colors), lbl, () => go(viewStop, m.s.stop[0]), { size, z: 500, sel }).addTo(stationsLayer);
   }
