@@ -1072,10 +1072,10 @@ document.addEventListener('submit', async e => {
 // ---------- i18n ----------
 function applyLang() {
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
-  $('#lang').value = lang;
+  document.querySelectorAll('#lang button').forEach(b => b.classList.toggle('on', b.dataset.lang === lang));
   buildLayerControl();
 }
-$('#lang').addEventListener('change', e => { setLang(e.target.value); applyLang(); tuneVector(); rerender(); if (!$('#metroMap').hidden) renderMetroMap(); });
+$('#lang').addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (!b || b.dataset.lang === lang) return; setLang(b.dataset.lang); applyLang(); tuneVector(); rerender(); if (!$('#metroMap').hidden) renderMetroMap(); });
 
 setLang(lang);
 applyLang();
