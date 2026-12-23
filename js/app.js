@@ -310,10 +310,28 @@ function localSearch(q, { kinds, max = 12 } = {}) {
 }
 let results = [];
 const resultRows = list => list.map(r => { const i = results.push(r) - 1; return `<li data-act="result" data-i="${i}"><span class="ico">${r.icon}</span><div><b>${r.badge ? badge(r.badge) : ''}${esc(r.label())}</b><small>${esc(r.sub())}</small></div></li>`; }).join('');
+// Yandex keys (client-side by design; restrict them by HTTP Referer in the Yandex developer console).
+const YA_GEO = '7fddec37-e23e-48f5-b43a-9ac29d5f6b6a', YA_PLACES = '0ace166f-61d2-4454-9eb8-d6c15920175d';
+const YA_AREA = 'll=69.27,41.31&spn=0.4,0.3&rspn=1';
+const yaLang = () => ({ uz: 'uz_UZ', ru: 'ru_RU' })[lang] || 'en_US';
+async function yaPlaces(q) {
+  const res = await fetch(`https://search-maps.yandex.ru/v1/?apikey=${YA_PLACES}&type=biz&results=8&lang=${yaLang()}&${YA_AREA}&text=${encodeURIComponent(q)}`);
+  if (!res.ok) return [];
+  return (await res.json()).features.map(f => { const m = f.properties.CompanyMetaData || {};
+    return { kind: 'geo', label: () => m.name || f.properties.name, sub: () => [m.Categories?.[0]?.name, m.address, m.Hours?.text, m.Phones?.[0]?.formatted].filter(Boolean).join(' · '), icon: '🏪', ll: [f.geometry.coordinates[1], f.geometry.coordinates[0]] }; });
+}
+async function yaGeocode(q) {
+  const res = await fetch(`https://geocode-maps.yandex.ru/1.x/?apikey=${YA_GEO}&format=json&results=6&lang=${yaLang()}&${YA_AREA}&geocode=${encodeURIComponent(q)}`);
+  if (!res.ok) throw new Error(res.status);
+  return (await res.json()).response.GeoObjectCollection.featureMember.map(({ GeoObject: g }) => { const [lon, lat] = g.Point.pos.split(' ').map(Number);
+    return { kind: 'geo', label: () => g.name, sub: () => g.description || '', icon: '📍', ll: [lat, lon] }; });
+}
 async function geocode(q) {
-  // Nominatim policy: max 1 req/s — only called on explicit Enter / search button.
+  // Only called on explicit Enter / search button. Yandex first (businesses + addresses), OSM Nominatim as fallback.
+  const [biz, addr] = await Promise.all([yaPlaces(q).catch(() => []), yaGeocode(q).catch(() => null)]);
+  if (addr) return [...biz, ...addr];
   const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&bounded=1&viewbox=69.10,41.45,69.45,41.15&accept-language=${lang}&q=${encodeURIComponent(q)}`);
-  return (await res.json()).map(g => ({ kind: 'geo', label: () => g.name || g.display_name.split(',')[0], sub: () => g.display_name, icon: '📍', ll: [+g.lat, +g.lon] }));
+  return [...biz, ...(await res.json()).map(g => ({ kind: 'geo', label: () => g.name || g.display_name.split(',')[0], sub: () => g.display_name, icon: '📍', ll: [+g.lat, +g.lon] }))];
 }
 
 const NEARBY_ICONS = ['food', 'cafe', '#bus', '#subway', 'hotel', 'bank', 'mart', 'parking', 'fuel', 'ev', 'pharmacy', 'health', 'office', 'edu', 'sight', 'shop', 'park', 'beauty', 'fun', 'toilets'];
