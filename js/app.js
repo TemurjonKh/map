@@ -28,11 +28,17 @@ const stopIcon = s => isMetroStop(s) ? metroEmblem(s.lines.find(l => l.line.type
 const lineTitle = l => l.type === 'metro' ? tr(l.name) : `${t(l.type)} ${l.ref}`;
 const lineRoute = l => `${tr(l.stops[0][1])} → ${tr(l.stops.at(-1)[1])}`;
 const placeName = p => tr(p.name) || tr(categories[p.cat]);
+// Center a point in the part of the map you can see (above the phone's bottom sheet), not behind the sheet.
+function flyTo(ll, z, quick = false) {
+  const off = isDesktop() ? [-200, 0] : [0, (sheetH || 0) / 2]; // desktop: the left panel covers ~400 px
+  const c = map.unproject(map.project(ll, z).add(off), z);
+  quick ? map.setView(c, z, { animate: true }) : map.flyTo(c, z);
+}
 const here = () => { const c = map.getCenter(); return [c.lat, c.lng]; };
 const isDesktop = () => matchMedia('(min-width: 800px)').matches;
 const pad = () => isDesktop()
   ? { paddingTopLeft: [440, 60], paddingBottomRight: [40, 40] }
-  : { paddingTopLeft: [20, 20], paddingBottomRight: [20, innerHeight * 0.52 + 20] };
+  : { paddingTopLeft: [20, 60], paddingBottomRight: [20, (sheetH || innerHeight * .5) + 20] };
 
 // ---------- Indexes ----------
 const STOPS = new Map(); // stop id → { stop, lines: [{ line, idx }] }
@@ -252,7 +258,9 @@ function camerasAlong(ll, kinds = ['speed', 'redlight', 'traffic']) {
 // ---------- View router ----------
 let current = null;
 function go(view, ...args) {
+  const prev = current?.view;
   current = { view, args };
+  if (prev && prev !== view && !isDesktop() && [viewPlace, viewStop, viewLine].includes(view)) snapSheet(1); // detail → half
   focus.clearLayers();
   $('#panel').innerHTML = view(...args) ?? '';
   view.mount?.(...args);
@@ -447,7 +455,7 @@ function viewPlace(id) {
 viewPlace.tab = 'search';
 viewPlace.mount = id => {
   const p = PLACES.get(id);
-  map.flyTo([p.lat, p.lon], Math.max(map.getZoom(), 16));
+  flyTo([p.lat, p.lon], Math.max(map.getZoom(), 16));
   if (p.booking) renderSlots(p);
 };
 
@@ -605,7 +613,7 @@ viewStop.tabOf = id => isMetroStop(STOPS.get(id)) ? 'subway' : 'bus'; viewStop.l
 viewStop.mount = id => {
   for (const o of stationOf(id)) L.circleMarker([o.stop[2], o.stop[3]], { radius: 14, color: '#ffb300', weight: 3, fillOpacity: .2 }).addTo(focus);
   const s = STOPS.get(id).stop;
-  map.flyTo([s[2], s[3]], Math.max(map.getZoom(), isMetroStop(STOPS.get(id)) ? 17 : 16));
+  flyTo([s[2], s[3]], Math.max(map.getZoom(), isMetroStop(STOPS.get(id)) ? 17 : 16));
 };
 
 // ---------- Full subway map (schematic SVG laid out from real station positions) ----------
@@ -775,7 +783,7 @@ function drawDirections() {
     pts.push(dir[k].ll);
   }
   if (pts.length > 1) map.fitBounds(L.latLngBounds(pts), pad());
-  else if (pts.length) map.flyTo(pts[0], 15);
+  else if (pts.length) flyTo(pts[0], 15);
 }
 function setEndpoint(k, ll, label) {
   dir[k] = { ll, label };
@@ -824,7 +832,7 @@ function setMyPlace(k, ll, label) {
 // ---------- Map interactions ----------
 function dropPin(ll, label = t('droppedPin')) {
   focus.clearLayers();
-  map.flyTo(ll, Math.max(map.getZoom(), 15));
+  flyTo(ll, Math.max(map.getZoom(), 15));
   L.marker(ll).addTo(focus).bindPopup(`<b>${esc(label)}</b><br>${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}<div class="row">
     <button class="btn small" data-act="dirFrom" data-lat="${ll[0]}" data-lon="${ll[1]}" data-label="${esc(label)}">${t('fromHere')}</button>
     <button class="btn small primary" data-act="dirTo" data-lat="${ll[0]}" data-lon="${ll[1]}" data-label="${esc(label)}">${t('directionsHere')}</button></div>`).openPopup();
@@ -925,7 +933,7 @@ function buildNav() {
 }
 function navTick() {
   if (myLL) {
-    map.setView(myLL, Math.max(map.getZoom(), dir.mode === 'car' ? 16 : 17), { animate: true });
+    flyTo(myLL, Math.max(map.getZoom(), dir.mode === "car" ? 16 : 17), true);
     for (const a of nav.alerts) if (!a.done && dist(myLL, a.ll) < a.r) { a.done = true; say(a.text); }
     // Reached a step (or skipped ahead past some, e.g. a GPS jump)? Continue after the furthest one reached.
     for (let j = nav.pts.length - 1; j >= nav.i; j--) if (dist(myLL, nav.pts[j].ll) < nav.pts[j].adv) {
@@ -944,6 +952,7 @@ function renderNav(d = Infinity) {
 function startNav() {
   nav = buildNav(); if (!nav) return;
   $('#nav').hidden = false; document.body.classList.add('navigating');
+  if (!isDesktop()) snapSheet(0); // the map matters while navigating
   watchMe(); renderNav();
   // Every 5 s: ask for a fresh fix (some phones deliver watch updates slowly) and tick, so timetable-based metro alerts fire without GPS.
   nav.timer = setInterval(() => { if (!nav) return; navigator.geolocation?.getCurrentPosition(onFix, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 4000 }); navTick(); }, 5000);
@@ -982,7 +991,7 @@ const actions = {
   mode: d => { dir.mode = d.v; reroute(); },
   photo: (d, el) => el.closest('figure').classList.toggle('zoom'),
   delPhoto: d => { const all = store.get('photos', {}); all[d.id]?.splice(+d.i, 1); store.set('photos', all); rerender(); },
-  exitGo: d => map.flyTo([+d.lat, +d.lon], 18),
+  exitGo: d => flyTo([+d.lat, +d.lon], 18),
   cams: () => { camUser = !camUser; syncCams(); renderChips(); if (camUser && map.getZoom() < 12) map.setZoom(13); toast(t('cameras') + (camUser ? ' ✓' : ' ✕')); },
   rtab: d => { dir.rtab = d.v; dir.sel = Math.max(0, dir.result.findIndex(x => d.v === 'all' || x.kind === d.v)); rerenderDir(); },
   selTrip: d => { dir.sel = +d.v; rerenderDir(); },
@@ -1011,9 +1020,48 @@ const actions = {
   metroOpen: () => { $('#metroMap').hidden = false; renderMetroMap(); },
   metroClose: () => { $('#metroMap').hidden = true; },
   metroZoom: d => { metroZoom = Math.min(3, Math.max(.6, metroZoom * (d.v > 0 ? 1.3 : 1 / 1.3))); renderMetroMap(); },
-  locate: () => locate().then(ll => map.flyTo(ll, 16), () => {}), // also starts the live blue dot
-  sheet: () => $('#sheet').classList.toggle('expanded'),
+  locate: () => locate().then(ll => flyTo(ll, 16), () => {}), // also starts the live blue dot
+  sheet: () => snapSheet(sheetH >= SNAPS()[2] - 5 ? 0 : sheetH >= SNAPS()[1] - 5 ? 2 : 1), // tap the grip: peek → half → full → peek
 };
+// ---------- Phone bottom sheet (Kakao/Naver style): drag the blue header between peek / half / full ----------
+// Auto: panning the map or navigating → peek; opening a place/stop/route → half; typing a search → full.
+const sheetEl = $('#sheet');
+const SNAPS = () => [128, Math.round(innerHeight * .5), innerHeight - 60];
+let sheetH = 0;
+function setSheet(h, anim = true) {
+  if (isDesktop()) { sheetEl.style.height = ''; return; }
+  sheetH = Math.round(Math.max(SNAPS()[0], Math.min(SNAPS()[2], h)));
+  sheetEl.style.transition = anim ? 'height .22s ease-out' : 'none';
+  sheetEl.style.height = sheetH + 'px';
+  document.documentElement.style.setProperty('--sh', sheetH + 'px');
+}
+const snapSheet = k => setSheet(SNAPS()[k]);
+{
+  let y0 = null, h0 = 0, moved = false, lastY = 0, lastT = 0, v = 0;
+  const head = sheetEl.querySelector('.appbar');
+  head.addEventListener('pointerdown', e => { if (isDesktop() || e.target.closest('select')) return; y0 = lastY = e.clientY; lastT = e.timeStamp; h0 = sheetH; moved = false; });
+  addEventListener('pointermove', e => {
+    if (y0 == null) return;
+    if (Math.abs(e.clientY - y0) > 8) moved = true;
+    if (!moved) return;
+    v = (e.clientY - lastY) / Math.max(1, e.timeStamp - lastT); lastY = e.clientY; lastT = e.timeStamp;
+    setSheet(h0 - (e.clientY - y0), false);
+  });
+  addEventListener('pointerup', () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (!moved) return;
+    const s = SNAPS(), i = s.findIndex(x => x >= sheetH); // fling picks the next snap in that direction
+    if (Math.abs(v) > .5) setSheet(v < 0 ? s[Math.min(2, i < 0 ? 2 : i)] : s[Math.max(0, (i < 0 ? 3 : i) - 1)]);
+    else setSheet(s.reduce((a, b) => Math.abs(b - sheetH) < Math.abs(a - sheetH) ? b : a));
+  });
+  // A drag that started on a tab must not also switch tabs.
+  head.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+}
+addEventListener('resize', () => setSheet(sheetH || SNAPS()[1], false));
+setSheet(SNAPS()[1], false);
+map.on('dragstart', () => { if (!isDesktop() && sheetH > SNAPS()[0]) snapSheet(0); });
+
 const DETAIL = new Set(['place', 'stop', 'line', 'result']);
 document.addEventListener('click', e => {
   // Leaflet's own map-click handler runs first, so a map click can still fill the focused From/To field.
@@ -1031,6 +1079,7 @@ document.addEventListener('input', e => {
   else if (el.id === 'subQ') { subSearch.q = el.value; refreshBody(); }
   else if (el.dataset.od) { dir.field = el.dataset.od; dir.q = el.value; dir.geo = []; odSuggest(); }
 });
+document.addEventListener('focusin', e => { if (e.target.matches('input[type=search], .od-box input')) snapSheet(2); });
 document.addEventListener('focusin', e => { if (e.target.dataset?.od) { dir.field = e.target.dataset.od; dir.q = ''; dir.geo = []; odSuggest(); } });
 document.addEventListener('keydown', async e => {
   if (e.key === 'Escape') { dir.field = null; myPick = null; odSuggest(); }

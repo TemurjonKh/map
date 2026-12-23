@@ -1,7 +1,7 @@
 // Offline: the app shell + data are saved at install; app files stay network-first (fresh when online),
 // map tiles are cache-first (every area you've looked at, or saved with "Save this area", works without internet).
-const CACHE = 'tashkent-v3', TILES = 'tiles-v1', MAX_TILES = 4000;
-const SHELL = ['./', 'index.html', 'style.css', 'manifest.json', 'icon.svg', 'js/app.js', 'js/i18n.js', 'js/transit.js', 'js/hours.js', 'js/icons.js',
+const CACHE = 'tashkent-v4', TILES = 'tiles-v1', MAX_TILES = 4000;
+const SHELL = ['./', 'index.html', 'style.css', 'manifest.json', 'icon.svg', 'icon-192.png', 'apple-touch-icon.png', 'js/app.js', 'js/i18n.js', 'js/transit.js', 'js/hours.js', 'js/icons.js',
   'data/places.js', 'data/transit.json', 'data/places.json', 'data/cameras.json', 'data/exits.json',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
   'https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css', 'https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js', 'https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js'];
