@@ -114,7 +114,8 @@ let layerCtl;
 function buildLayerControl() {
   layerCtl?.remove();
   layerCtl = L.control.layers(
-    { [t('mapLayer')]: baseLayers.map, [t('osmLayer')]: baseLayers.osm, [t('satLayer')]: baseLayers.sat, [t('hybridLayer')]: baseLayers.hybrid },
+    Object.fromEntries([['map', 'mapLayer'], ['osm', 'osmLayer'], ['sat', 'satLayer'], ['hybrid', 'hybridLayer']]
+      .map(([k, n]) => [`<img class="lthumb" src="img/base-${k}.png" alt="">${t(n)}`, baseLayers[k]])),
     { [t('linesLayer')]: metroLayer, [t('busLayer')]: busLayer, [t('placesLayer')]: placesLayer, [t('cameras')]: camLayer },
     { position: 'topright' }).addTo(map);
 }

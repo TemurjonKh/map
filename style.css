@@ -303,3 +303,11 @@ body.navigating #chips { display: none; }
 /* Touch screens: pinch instead of +/− buttons; no grey tap flash */
 @media (pointer: coarse) { .leaflet-control-zoom { display: none; } }
 * { -webkit-tap-highlight-color: transparent; }
+
+/* Layer picker: picture cards for map types (Google/Kakao style) */
+.leaflet-control-layers-base { display: grid; grid-template-columns: repeat(4, 68px); gap: 8px; margin-bottom: 4px; }
+.leaflet-control-layers-base label > span { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; text-align: center; line-height: 1.2; cursor: pointer; }
+.leaflet-control-layers-base input { position: absolute; opacity: 0; pointer-events: none; }
+.lthumb { display: block; width: 64px; height: 64px; border-radius: 12px; object-fit: cover; border: 3px solid transparent; box-shadow: 0 1px 3px #0003; }
+.leaflet-control-layers-base input:checked + span { color: #1a73e8; font-weight: 700; }
+.leaflet-control-layers-base input:checked + span .lthumb { border-color: #1a73e8; }
