@@ -9,6 +9,10 @@ const CACHE = new URL('./.cache/', import.meta.url);
 const OUT = new URL('../data/', import.meta.url);
 
 const TRANSIT_Q = `[out:json][timeout:180];rel["route"~"^(bus|subway|tram)$"](${BBOX})->.r;.r out geom;node(r.r);out;`;
+// Marshrutkas: OSM maps them as share_taxi/minibus routes (often sparse — whatever volunteers added).
+const MINIBUS_Q = `[out:json][timeout:180];rel["route"~"^(share_taxi|minibus)$"](${BBOX})->.r;.r out geom;node(r.r);out;`;
+// Speed bumps/humps for drivers.
+const BUMPS_Q = `[out:json][timeout:120];node["traffic_calming"~"^(bump|hump|table|cushion|yes)$"](${BBOX});out body;`;
 const STOPS_Q = `[out:json][timeout:120];(node["highway"="bus_stop"](${BBOX});node["public_transport"="platform"](${BBOX}););out;`;
 const PLACES_Q =`[out:json][timeout:180];(
 nwr["amenity"~"^(restaurant|cafe|fast_food|dentist|clinic|hospital|pharmacy|theatre|cinema|marketplace)$"]["name"](${BBOX});
@@ -29,9 +33,11 @@ const CAMERA_Q = `[out:json][timeout:120];(node["highway"="speed_camera"](${BBOX
 async function overpass(name, q) {
   const file = new URL(name + '.json', CACHE);
   if (process.argv.includes('--cached')) try { return JSON.parse(await readFile(file)); } catch {} // not cached yet → download
-  for (let wait = 5; ; wait *= 2) { // server asks for exponential backoff when busy
+  // Public Overpass servers take turns; each retry goes to the next one, with exponential backoff when all are busy.
+  const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  for (let wait = 5, n = 0; ; wait *= 2, n++) {
     try {
-      const res = await fetch('https://overpass-api.de/api/interpreter', {
+      const res = await fetch(SERVERS[n % SERVERS.length], {
         method: 'POST', headers: { 'User-Agent': 'tashkent-map-dev/0.1' }, body: new URLSearchParams({ data: q }),
       });
       const text = await res.text();
@@ -40,7 +46,7 @@ async function overpass(name, q) {
         await writeFile(file, text);
         return JSON.parse(text);
       }
-      console.log(`${name}: HTTP ${res.status}, retrying in ${wait}s`);
+      console.log(`${name}: HTTP ${res.status} from ${new URL(SERVERS[n % SERVERS.length]).host}, retrying in ${wait}s`);
     } catch (e) { console.log(`${name}: ${e.message}, retrying in ${wait}s`); }
     if (wait > 300) throw new Error('Overpass unavailable');
     await new Promise(r => setTimeout(r, wait * 1000));
@@ -56,8 +62,8 @@ const dist = (a, b) => {
 // ---------- Transit ----------
 const METRO_COLORS = { red: '#e53935', blue: '#1e88e5', green: '#43a047' };
 const PALETTE = ['#8e24aa', '#f4511e', '#00897b', '#6d4c41', '#3949ab', '#c0ca33', '#d81b60', '#546e7a', '#00acc1', '#7cb342', '#fb8c00', '#5e35b1'];
-const SPEED_KMH = { metro: 45, bus: 18, tram: 14 };
-const DWELL_MIN = { metro: 0.4, bus: 0.5, tram: 0.5 };
+const SPEED_KMH = { metro: 45, bus: 18, tram: 14, minibus: 22 };
+const DWELL_MIN = { metro: 0.4, bus: 0.5, tram: 0.5, minibus: 0.3 };
 // OSM metro relation names are inconsistent, so lines are named by ref.
 const METRO_NAMES = {
   1: { uz: 'Chilonzor liniyasi', ru: 'Чиланзарская линия', en: 'Chilonzor Line' },
@@ -131,7 +137,7 @@ function buildTransit(raw, extra = []) {
   };
   const stops = {}, lines = [];
   for (const rel of raw.elements.filter(e => e.type === 'relation')) {
-    const t = rel.tags, type = t.route === 'subway' ? 'metro' : t.route;
+    const t = rel.tags, type = { subway: 'metro', share_taxi: 'minibus' }[t.route] || t.route;
     const nodeMembers = rel.members.filter(m => m.type === 'node' && nodes.has(m.ref));
     let picked = nodeMembers.filter(m => m.role.startsWith('stop'));
     if (picked.length < 2) picked = nodeMembers.filter(m => m.role === 'platform');
@@ -170,7 +176,7 @@ function buildTransit(raw, extra = []) {
     delete l.duration;
   }
   placeAtKerb(stops, lines, [...nodes.values(), ...extra]);
-  const order = { metro: 0, tram: 1, bus: 2 };
+  const order = { metro: 0, tram: 1, bus: 2, minibus: 3 };
   lines.sort((a, b) => order[a.type] - order[b.type] || (parseInt(a.ref) || 999) - (parseInt(b.ref) || 999) || a.ref.localeCompare(b.ref));
   return { stops, lines };
 }
@@ -242,15 +248,18 @@ function buildCameras(raw) {
   });
 }
 
-const transit = buildTransit(await overpass('transit', TRANSIT_Q), (await overpass('busstops', STOPS_Q)).elements);
+const rawT = await overpass('transit', TRANSIT_Q), rawM = await overpass('minibus', MINIBUS_Q);
+const transit = buildTransit({ elements: [...rawT.elements, ...rawM.elements] }, (await overpass('busstops', STOPS_Q)).elements);
 const places = buildPlaces(await overpass('places', PLACES_Q));
 const wd = await wikidataImages([...new Set(places.filter(p => p._wd).map(p => p._wd))]);
 for (const p of places) { if (p._wd && wd[p._wd]) p.img = wd[p._wd]; delete p._wd; }
 const cameras = buildCameras(await overpass('cameras', CAMERA_Q));
+const bumps = (await overpass('bumps', BUMPS_Q)).elements.map(n => [r5(n.lat), r5(n.lon), 'bump']);
+cameras.push(...bumps);
 await writeFile(new URL('cameras.json', OUT), JSON.stringify(cameras));
 // Metro exits: [lat, lon, ref|null]. The app links each to the nearest station.
 const exits = (await overpass('exits', EXITS_Q)).elements.map(n => [r5(n.lat), r5(n.lon), n.tags.ref || null]);
 await writeFile(new URL('exits.json', OUT), JSON.stringify(exits));
 await writeFile(new URL('transit.json', OUT), JSON.stringify(transit));
 await writeFile(new URL('places.json', OUT), JSON.stringify(places));
-console.log(`transit: ${transit.lines.length} lines, ${Object.keys(transit.stops).length} stops · places: ${places.length} (${places.filter(p => p.img).length} with photo) · cameras: ${cameras.length} · metro exits: ${exits.length}`);
+console.log(`transit: ${transit.lines.length} lines, ${Object.keys(transit.stops).length} stops · places: ${places.length} (${places.filter(p => p.img).length} with photo) · cameras: ${cameras.length} · metro exits: ${exits.length} · marshrutka lines: ${transit.lines.filter(l => l.type === 'minibus').length} · speed bumps: ${bumps.length}`);

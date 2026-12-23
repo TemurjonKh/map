@@ -271,3 +271,23 @@ h2 { flex-wrap: nowrap; } h2 .nm { flex: 1; min-width: 0; } h2 .tag { flex: none
 .exhint .exs { width: 20px; height: 20px; font-size: 11px; box-shadow: none; }
 .exits { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .exits .chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px 5px 5px; }
+
+/* Live location: pulsing blue dot + heading cone */
+.me i { position: absolute; inset: 3px; border-radius: 50%; background: #1e88e5; border: 3px solid #fff; box-shadow: 0 0 0 0 #1e88e588; animation: pulse 2s infinite; }
+.me b { position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin: -26px 0 0 -9px; border: 9px solid transparent; border-bottom: 18px solid #1e88e599; transform-origin: 9px 26px; }
+@keyframes pulse { 70% { box-shadow: 0 0 0 14px #1e88e500; } 100% { box-shadow: 0 0 0 0 #1e88e500; } }
+
+/* Navigate banner */
+#nav { position: fixed; z-index: 1500; top: 10px; left: 10px; right: 64px; display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+  background: #0b57d0; color: #fff; border-radius: 14px; box-shadow: 0 4px 14px #0005; }
+#nav[hidden] { display: none; }
+@media (min-width: 800px) { #nav { left: calc(var(--w) + 12px); max-width: 560px; } }
+#nav .nv-i { font-size: 30px; }
+#nav div { flex: 1; min-width: 0; }
+#nav b { display: block; font-size: 18px; line-height: 1.25; }
+#nav small { opacity: .85; font-size: 14px; }
+#nav button { border: 0; background: #ffffff26; color: #fff; width: 38px; height: 38px; border-radius: 50%; font-size: 18px; }
+body.navigating #chips { display: none; }
+.navgo { margin: 4px 0 10px; width: 100%; font-size: 16px; padding: 11px; }
+.bump { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 2px #0006); }
+.bump svg { width: 100%; height: 100%; }

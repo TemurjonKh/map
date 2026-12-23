@@ -43,7 +43,9 @@ const CAM = 'M3 8h3.5l1.8-2.5h7.4L17.5 8H21v11H3zM12 16.4a3.1 3.1 0 1 0 0-.01';
 const camSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CAM}" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg>`;
 const CAM_DARK = camSvg.replace('stroke="#fff"', 'stroke="#222"');
 const TRAFFIC_LIGHT ='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2.5" width="8" height="19" rx="3" fill="#333"/><circle cx="12" cy="7" r="2" fill="#e53935"/><circle cx="12" cy="12" r="2" fill="#fbc02d"/><circle cx="12" cy="17" r="2" fill="#43a047"/></svg>';
-export const cameraSign =(kind, limit) => kind === 'speed' || kind === 'redlight'
+// Speed bump: red-bordered warning triangle with a bump.
+const BUMP = '<svg viewBox="0 0 24 24"><path d="M12 2.5 23 21.5H1z" fill="#fff" stroke="#d32f2f" stroke-width="2.4" stroke-linejoin="round"/><path d="M5.5 18h3c1-3.2 6-3.2 7 0h3" fill="none" stroke="#111" stroke-width="1.8" stroke-linecap="round"/></svg>';
+export const cameraSign =(kind, limit) => kind === 'bump' ? `<i class="bump">${BUMP}</i>` : kind === 'speed' || kind === 'redlight'
   ? `<i class="cam ${kind}"><b>${kind === 'redlight' ? TRAFFIC_LIGHT : limit || CAM_DARK}</b><i class="cb">${camSvg}</i></i>`
   : `<i class="stk sq cctv" style="--c:#37474f">${camSvg}</i>`;
 export const CAMERA_ICON = `<i class="stk sq" style="--c:#37474f">${camSvg}</i>`;

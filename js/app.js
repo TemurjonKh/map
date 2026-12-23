@@ -21,7 +21,7 @@ const money = n => n.toLocaleString('ru-RU') + ' ' + t('sum');
 const fmtDist = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} ${t('km')}`;
 const dur = m => { m = Math.max(1, Math.round(m)); const h = Math.floor(m / 60); return h ? `${h} ${t('hour')} ${m % 60} ${t('min')}` : `${m} ${t('min')}`; };
 const inMin = tm => { const d = Math.round(tm - nowMin()); return d <= 0 ? t('now') : `${t('in')} ${d} ${t('min')}`.trim(); };
-const badge = l => `<span class="badge" style="background:${l.color}">${{ metro: 'M', tram: 'T', bus: '' }[l.type]}${esc(l.ref)}</span>`;
+const badge = l => `<span class="badge" style="background:${l.color}">${{ metro: 'M', tram: 'T', bus: '', minibus: '🚐' }[l.type]}${esc(l.ref)}</span>`;
 const catIcon = c => sticker(c, categories[c].color);
 const BUS_ICON = sticker('bus', '#1e88e5', 'sq'), METRO_ICON = metroEmblem('#1e88e5');
 const stopIcon = s => isMetroStop(s) ? metroEmblem(s.lines.find(l => l.line.type === 'metro').line.color) : BUS_ICON;
@@ -75,14 +75,29 @@ function nearbyStops(ll, { max = 6, radius = 800, metro } = {}) {
 const map = L.map('map', { zoomControl: false, preferCanvas: true }).setView(CENTER, 14);
 L.control.zoom({ position: 'topright' }).addTo(map);
 const esri = path => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${path}/MapServer/tile/{z}/{y}/{x}`,
-  { maxZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' });
+  { maxZoom: 19, crossOrigin: true, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' });
 const baseLayers = {
-  // ponytail: OSM's public tiles are for light use only — switch to Yandex/paid tiles before launch.
-  map: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }),
+  // Clean Kakao-like default: OpenFreeMap vector map (free, no key, no limits) with its own shop/café icons hidden so
+  // our markers stand out, and labels in the app language. OSM's detailed raster style as an option.
+  // ponytail: OSM's public raster tiles are for light use — switch to Yandex tiles before launch if needed.
+  map: L.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/liberty', attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © OpenMapTiles © OpenStreetMap contributors' }),
+  osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: true, attribution: '© OpenStreetMap contributors' }),
   sat: esri('World_Imagery'),
   hybrid: L.layerGroup([esri('World_Imagery'), esri('Reference/World_Transportation'), esri('Reference/World_Boundaries_and_Places')]),
 };
 map.attributionControl.addAttribution('Transit & places © OpenStreetMap contributors (ODbL)');
+// Vector map: hide built-in POI icons, label streets/places in the app language (falls back to Latin, then local name).
+function tuneVector() {
+  const gl = baseLayers.map.getMaplibreMap?.();
+  if (!gl?.isStyleLoaded() || gl._tunedLang === lang) return;
+  gl._tunedLang = lang;
+  for (const l of gl.getStyle().layers) {
+    if (l.id.startsWith('poi')) gl.setLayoutProperty(l.id, 'visibility', 'none');
+    else if (l.type === 'symbol' && JSON.stringify(l.layout?.['text-field'] ?? '').includes('name'))
+      gl.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:' + lang], ['get', 'name:latin'], ['get', 'name']]);
+  }
+}
+baseLayers.map.on('add', () => baseLayers.map.getMaplibreMap()?.on('idle', tuneVector)); // cheap: returns at once when already tuned
 const metroLayer = L.layerGroup(), busLayer = L.layerGroup(), placesLayer = L.layerGroup();
 const focus = L.layerGroup().addTo(map);
 let currentBase = store.get('base', 'map');
@@ -93,7 +108,7 @@ let layerCtl;
 function buildLayerControl() {
   layerCtl?.remove();
   layerCtl = L.control.layers(
-    { [t('mapLayer')]: baseLayers.map, [t('satLayer')]: baseLayers.sat, [t('hybridLayer')]: baseLayers.hybrid },
+    { [t('mapLayer')]: baseLayers.map, [t('osmLayer')]: baseLayers.osm, [t('satLayer')]: baseLayers.sat, [t('hybridLayer')]: baseLayers.hybrid },
     { [t('linesLayer')]: metroLayer, [t('busLayer')]: busLayer, [t('placesLayer')]: placesLayer, [t('cameras')]: camLayer },
     { position: 'topright' }).addTo(map);
 }
@@ -200,8 +215,8 @@ function renderStickers() {
       if (lbl !== null) stickerMarker([p.lat, p.lon], sticker(p.cat, categories[p.cat].color), lbl, () => go(viewPlace, p.id), { size: S, z: p.demo ? 400 : 0 }).addTo(placesLayer);
     }
   }
-  if (z >= 12) for (const [lat, lon, kind, limit] of CAMERAS) if ((kind !== 'cctv' || z >= 15) && b.contains([lat, lon]))
-    stickerMarker([lat, lon], cameraSign(kind, limit), z >= 17 ? t('cam_' + kind) + (limit ? ` ${limit} ${t('kmh')}` : '') : '', () => toast(t('cam_' + kind) + (limit ? ` · ${limit} ${t('kmh')}` : '')), { size: kind === 'cctv' ? 20 : 26, z: 900 }).addTo(camLayer);
+  if (z >= 12) for (const [lat, lon, kind, limit] of CAMERAS) if ((!['cctv', 'bump'].includes(kind) || z >= 15) && b.contains([lat, lon]))
+    stickerMarker([lat, lon], cameraSign(kind, limit), z >= 17 && kind !== 'bump' ? t('cam_' + kind) + (limit ? ` ${limit} ${t('kmh')}` : '') : '', () => toast(t('cam_' + kind) + (limit ? ` · ${limit} ${t('kmh')}` : '')), { size: kind === 'cctv' || kind === 'bump' ? 20 : 26, z: kind === 'bump' ? 800 : 900 }).addTo(camLayer);
 }
 map.on('moveend', renderStickers);
 
@@ -220,10 +235,10 @@ map.on('overlayadd', e => { if (syncing) return; if (e.layer === placesLayer) { 
 placesLayer.addTo(map);
 
 // Cameras within ~35 m of a driving route (direction of travel not checked — OSM rarely has it).
-function camerasAlong(ll) {
+function camerasAlong(ll, kinds = ['speed', 'redlight', 'traffic']) {
   const out = [], kx = 111320 * Math.cos(41.3 * Math.PI / 180), ky = 110540;
   for (const cam of CAMERAS) {
-    if (cam[2] === 'cctv') continue;
+    if (!kinds.includes(cam[2])) continue;
     const px = cam[1] * kx, py = cam[0] * ky;
     for (let i = 1; i < ll.length; i++) {
       const ax = ll[i - 1][1] * kx, ay = ll[i - 1][0] * ky, bx = ll[i][1] * kx - ax, by = ll[i][0] * ky - ay;
@@ -664,6 +679,7 @@ function dirResults() {
   if (dir.mode !== 'transit') return r.map((route, i) => `<div class="route ${i === dir.sel ? 'on' : ''}" data-act="selTrip" data-v="${i}">
       <div class="route-h"><b>${dur(route.duration / 60)}</b><span>${fmtDist(route.distance)}</span><span>${t('arrive')} ${fmt(nowMin() + route.duration / 60)}</span>${route.cams ? `<span class="camct">${CAMERA_ICON} ${route.cams.length}</span>` : ''}</div>
       ${i === dir.sel && route.cams?.length ? `<p class="small">${t('camsOnRoute')}: ${route.cams.map(c => c[2] === 'speed' && c[3] ? `<b class="lim">${c[3]}</b>` : '').join(' ') || route.cams.length}</p>` : ''}
+      ${i === dir.sel ? navBtn() : ''}
       ${i === dir.sel ? `<ol class="steps">${route.legs.flatMap(l => l.steps).map(stepHtml).join('')}</ol>` : ''}</div>`).join('');
   if (!r.length) return `<p class="bad">${t('noRoute')}</p>`;
   const count = k => r.filter(x => k === 'all' || x.kind === k).length;
@@ -673,6 +689,7 @@ function dirResults() {
   return `<div class="rtabs">${tabs}</div>` + shown.map(({ trip, i }) => tripCard(trip, i)).join('')
     + `<p class="muted small"><span class="tag est">${t('intervalsEstimated')}</span> · ${t('fare')}: ${t('card')}</p>`;
 }
+const navBtn = () => `<button class="btn primary navgo" data-act="navStart">▶ ${t('startNav')}</button>`;
 function tripCard(trip, i) {
   const sel = i === dir.sel;
   const part = l => l.kind === 'walk' ? l.dur : (l.wait || 0) + (l.dur || 0);
@@ -696,6 +713,7 @@ function tripCard(trip, i) {
       <span>${trip.transfers ? `${t('transfers')} ${trip.transfers}` : t('noTransfer')}</span>
       ${trip.fare ? `<span>${money(trip.fare)}</span>` : ''}<span>${fmtDist(trip.distance)}</span></div>
     <div class="pbar">${bar}</div>
+    ${sel ? navBtn() : ''}
     <ol class="tl">${tl.join('')}</ol></div>`;
 }
 const ARROW = { uturn: '↩️', 'sharp right': '↪️', right: '➡️', 'slight right': '↗️', straight: '⬆️', 'slight left': '↖️', left: '⬅️', 'sharp left': '↩️' };
@@ -791,6 +809,8 @@ function viewMy() {
         ${b.status === 'cancelled' ? `<small class="bad">${t('cancelled')}</small>` : ''}</div>
         ${b.status === 'active' ? `<button class="btn small" data-act="cancelBooking" data-id="${esc(b.id)}">${t('cancel')}</button>` : ''}</li>`;
     }).join('') || `<li class="muted">${t('noBookings')}</li>`}</ul>
+    <div class="sep"></div><h3>📥 ${t('offline')}</h3><p class="small">${t('offlineNote')}</p>
+    <button class="btn block" data-act="saveArea">📥 ${t('saveArea')}</button>
     <p class="muted small">Transit & places © OpenStreetMap contributors (ODbL) · <span class="tag est">${t('intervalsEstimated')}</span></p>`;
 }
 viewMy.tab = 'my';
@@ -816,16 +836,124 @@ map.on('click', e => {
   dropPin(ll);
 });
 
-let me = null;
+// ---------- Offline: save all of Tashkent's vector map (zoom 10–14; deeper zooms reuse z14 data) ----------
+// The service worker keeps every tile fetched, so after this the map works with no internet. ~450 tiles, ~25 MB.
+async function saveArea() {
+  const btn = $('[data-act="saveArea"]'); if (btn) btn.disabled = true;
+  try {
+    const tpl = (await (await fetch('https://tiles.openfreemap.org/planet')).json()).tiles[0], urls = [];
+    const T = (lat, lon, z) => [Math.floor((lon + 180) / 360 * 2 ** z), Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * 2 ** z)];
+    for (let z = 10; z <= 14; z++) {
+      const [x0, y0] = T(41.45, 69.10, z), [x1, y1] = T(41.15, 69.45, z);
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) urls.push(tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+    }
+    let done = 0;
+    for (let i = 0; i < urls.length; i += 6) {
+      await Promise.all(urls.slice(i, i + 6).map(u => fetch(u).then(r => r.ok && done++, () => {})));
+      toast(`📥 ${Math.round(done / urls.length * 100)}%`);
+    }
+    toast(`${t('areaSaved')} (${done}/${urls.length})`);
+  } catch { toast(t('routeError')); }
+  if (btn) btn.disabled = false;
+}
+
+// ---------- Live location + Navigate mode ----------
+// Blue dot follows you (watchPosition). Navigate: a banner with the current instruction, voice + vibration when you
+// near a turn / your stop, speed-camera and speed-bump warnings for drivers. Metro has no GPS underground, so the
+// "get off" alert also fires by the timetable, 1 min before the planned arrival.
+// ponytail: no automatic re-routing when you go off the route; tap the route again to re-plan.
+let me = null, meAcc = null, myLL = null, watchId = null;
+const meIcon = h => L.divIcon({ className: 'me', iconSize: [22, 22], html: `<i></i>${h == null || isNaN(h) ? '' : `<b style="rotate:${h}deg"></b>`}` });
+function onFix(p) {
+  myLL = [p.coords.latitude, p.coords.longitude];
+  if (!me) { meAcc = L.circle(myLL, { radius: p.coords.accuracy, color: '#1e88e5', weight: 1, fillOpacity: .1, interactive: false }).addTo(map); me = L.marker(myLL, { icon: meIcon(p.coords.heading), zIndexOffset: 3000, interactive: false }).addTo(map); }
+  else { me.setLatLng(myLL).setIcon(meIcon(p.coords.heading)); meAcc.setLatLng(myLL).setRadius(p.coords.accuracy); }
+  if (nav) navTick();
+}
+function watchMe() {
+  if (watchId != null || !navigator.geolocation) return;
+  watchId = navigator.geolocation.watchPosition(onFix, () => { toast(t('locError')); navigator.geolocation.clearWatch(watchId); watchId = null; }, { enableHighAccuracy: true, maximumAge: 2000 });
+}
 function locate() {
-  return new Promise((ok, fail) => navigator.geolocation
-    ? navigator.geolocation.getCurrentPosition(p => {
-      const ll = [p.coords.latitude, p.coords.longitude];
-      me?.remove();
-      me = L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#1e88e5', fillOpacity: 1 }).addTo(map);
-      ok(ll);
-    }, () => { toast(t('locError')); fail(); }, { enableHighAccuracy: true, timeout: 10000 })
-    : (toast(t('locError')), fail()));
+  if (!navigator.geolocation) { toast(t('locError')); return Promise.reject(); }
+  watchMe();
+  if (myLL) return Promise.resolve(myLL);
+  return new Promise((ok, fail) => navigator.geolocation.getCurrentPosition(p => { onFix(p); ok(myLL); }, () => { toast(t('locError')); fail(); }, { enableHighAccuracy: true, timeout: 10000 }));
+}
+
+const TURN = { left: 'turnLeft', 'sharp left': 'turnLeft', 'slight left': 'slightLeft', right: 'turnRight', 'sharp right': 'turnRight', 'slight right': 'slightRight', uturn: 'uturn', straight: 'goStraight' };
+const VOICE = { uz: 'uz-UZ', ru: 'ru-RU', en: 'en-US' };
+function say(text) {
+  navigator.vibrate?.([200, 100, 200]);
+  toast(text);
+  if (!window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.lang = VOICE[lang]; speechSynthesis.speak(u);
+}
+let nav = null; // { pts: [{ ll, icon, text, say, warn, adv, at? }], i, alerts: [{ ll, text, r, done }] }
+function buildNav() {
+  const r = dir.result?.[dir.sel], pts = [], alerts = [];
+  if (!r) return null;
+  if (dir.mode === 'transit') r.legs.forEach((l, li) => {
+    const nx = r.legs[li + 1];
+    if (l.kind === 'walk') {
+      const tgt = nx?.line ? tr(nx.stops[0][1]) : dir.to.label;
+      pts.push({ ll: l.to, icon: '🚶', text: `${t('walkTo')} ${tgt}`, say: nx?.line ? `${t('take')} ${nx.line.ref} → ${tr(nx.headsign)}` : t('arrived'), warn: 40, adv: 25 });
+    } else if (l.line) {
+      const end = l.stops.at(-1), ex = l.line.type === 'metro' && nx?.kind === 'walk' && bestExit(end, nx.to);
+      const off = `${t('getOff')} ${tr(end[1])}` + (ex ? ` · ${t('useExit').replace('{n}', ex.n)} ${ex.arrow}` : '');
+      pts.push({ ll: [end[2], end[3]], icon: l.line.type === 'metro' ? 'Ⓜ️' : '🚌', text: `${l.line.ref} → ${tr(l.headsign)} · ${off}`, say: `${t('nextStopOff')} ${tr(end[1])}`, warn: 450, adv: 80, at: l.start + l.dur - 1 });
+    }
+  });
+  else {
+    for (const s of r.legs.flatMap(l => l.steps)) {
+      const m = s.maneuver; if (m.type === 'depart') continue;
+      const arrive = m.type === 'arrive', name = s.name || s.ref || '';
+      const what = arrive ? t('arrived') : /roundabout|rotary/.test(m.type) ? t('roundabout') : t(TURN[m.modifier] || 'goStraight');
+      pts.push({ ll: [m.location[1], m.location[0]], icon: arrive ? '🏁' : /roundabout|rotary/.test(m.type) ? '🔄' : ARROW[m.modifier] || '⬆️',
+        text: arrive ? t('arrived') : `${what}${name ? ' · ' + name : ''}`, say: `${what}${name && !arrive ? ', ' + name : ''}`,
+        warn: dir.mode === 'car' ? 250 : 40, adv: dir.mode === 'car' ? 35 : 15 });
+    }
+    if (dir.mode === 'car') {
+      const ll = r.geometry.coordinates.map(([x, y]) => [y, x]);
+      for (const c of r.cams || []) alerts.push({ ll: [c[0], c[1]], r: 350, text: t('cam_' + c[2]) + (c[3] ? `, ${c[3]} ${t('kmh')}` : '') });
+      for (const c of camerasAlong(ll, ['bump'])) alerts.push({ ll: [c[0], c[1]], r: 120, text: t('bump') });
+    }
+  }
+  pts.push({ ll: dir.to.ll, icon: '🏁', text: dir.to.label, say: t('arrived'), warn: 60, adv: 30, last: true });
+  return { pts, i: 0, alerts, said: -1 };
+}
+function navTick() {
+  if (myLL) {
+    map.setView(myLL, Math.max(map.getZoom(), dir.mode === 'car' ? 16 : 17), { animate: true });
+    for (const a of nav.alerts) if (!a.done && dist(myLL, a.ll) < a.r) { a.done = true; say(a.text); }
+    // Reached a step (or skipped ahead past some, e.g. a GPS jump)? Continue after the furthest one reached.
+    for (let j = nav.pts.length - 1; j >= nav.i; j--) if (dist(myLL, nav.pts[j].ll) < nav.pts[j].adv) {
+      if (nav.pts[j].last) return stopNav(t('arrived'));
+      nav.i = j + 1; break;
+    }
+  }
+  const p = nav.pts[nav.i], d = myLL ? dist(myLL, p.ll) : Infinity, late = p.at != null && nowMin() >= p.at;
+  if ((d < p.warn || late) && nav.said !== nav.i) { nav.said = nav.i; say(p.say); }
+  renderNav(d);
+}
+function renderNav(d = Infinity) {
+  const p = nav.pts[nav.i];
+  $('#nav').innerHTML = `<span class="nv-i">${p.icon}</span><div><b>${esc(p.text)}</b><small>${isFinite(d) ? fmtDist(d) : t('waitingGps')} · ${nav.i + 1}/${nav.pts.length}</small></div><button data-act="navStop" aria-label="${t('stop')}">✕</button>`;
+}
+function startNav() {
+  nav = buildNav(); if (!nav) return;
+  $('#nav').hidden = false; document.body.classList.add('navigating');
+  watchMe(); renderNav();
+  // Every 5 s: ask for a fresh fix (some phones deliver watch updates slowly) and tick, so timetable-based metro alerts fire without GPS.
+  nav.timer = setInterval(() => { if (!nav) return; navigator.geolocation?.getCurrentPosition(onFix, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 4000 }); navTick(); }, 5000);
+  if (myLL) navTick();
+  say(nav.pts[0].text);
+}
+function stopNav(msg) {
+  if (msg) say(msg);
+  clearInterval(nav?.timer); nav = null;
+  $('#nav').hidden = true; document.body.classList.remove('navigating');
 }
 
 // ---------- Event delegation ----------
@@ -858,6 +986,9 @@ const actions = {
   cams: () => { camUser = !camUser; syncCams(); renderChips(); if (camUser && map.getZoom() < 12) map.setZoom(13); toast(t('cameras') + (camUser ? ' ✓' : ' ✕')); },
   rtab: d => { dir.rtab = d.v; dir.sel = Math.max(0, dir.result.findIndex(x => d.v === 'all' || x.kind === d.v)); rerenderDir(); },
   selTrip: d => { dir.sel = +d.v; rerenderDir(); },
+  navStart: () => startNav(),
+  saveArea: () => saveArea(),
+  navStop: () => stopNav(),
   slot: (d, el) => {
     document.querySelectorAll('.slot').forEach(b => b.classList.toggle('on', b === el));
     el.closest('form').elements.time.value = d.v;
@@ -880,7 +1011,7 @@ const actions = {
   metroOpen: () => { $('#metroMap').hidden = false; renderMetroMap(); },
   metroClose: () => { $('#metroMap').hidden = true; },
   metroZoom: d => { metroZoom = Math.min(3, Math.max(.6, metroZoom * (d.v > 0 ? 1.3 : 1 / 1.3))); renderMetroMap(); },
-  locate: () => locate().then(ll => map.flyTo(ll, 16), () => {}),
+  locate: () => locate().then(ll => map.flyTo(ll, 16), () => {}), // also starts the live blue dot
   sheet: () => $('#sheet').classList.toggle('expanded'),
 };
 const DETAIL = new Set(['place', 'stop', 'line', 'result']);
@@ -933,7 +1064,7 @@ function applyLang() {
   $('#lang').value = lang;
   buildLayerControl();
 }
-$('#lang').addEventListener('change', e => { setLang(e.target.value); applyLang(); rerender(); if (!$('#metroMap').hidden) renderMetroMap(); });
+$('#lang').addEventListener('change', e => { setLang(e.target.value); applyLang(); tuneVector(); rerender(); if (!$('#metroMap').hidden) renderMetroMap(); });
 
 setLang(lang);
 applyLang();

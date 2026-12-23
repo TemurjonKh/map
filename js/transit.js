@@ -12,12 +12,14 @@ export const HEADWAYS = {
   metro: [[7, 10, 3], [17, 20, 3], [5, 7, 6], [10, 17, 5], [20, 24, 7]],
   bus: [[7, 10, 10], [17, 20, 10], [5, 7, 15], [10, 17, 12], [20, 24, 18]],
   tram: [[7, 10, 12], [17, 20, 12], [5, 7, 20], [10, 17, 15], [20, 24, 20]],
+  minibus: [[7, 10, 6], [17, 20, 6], [5, 7, 10], [10, 17, 8], [20, 24, 12]], // marshrutkas leave when full: frequent, irregular
 };
 // Metro 05:00–24:00 per 2026 guides; bus/tram default only when the OSM route has no opening_hours.
-export const DEFAULT_HOURS = { metro: ['05:00', '24:00'], bus: ['06:00', '22:30'], tram: ['06:00', '22:00'] };
+export const DEFAULT_HOURS = { metro: ['05:00', '24:00'], bus: ['06:00', '22:30'], tram: ['06:00', '22:00'], minibus: ['06:30', '22:00'] };
 // Fares from 1 Oct 2026: card/ATTO/app 2 500, paper QR 3 000 so'm.
 // ponytail: ATTO bus→metro transfer discount (4 000 total within 60 min) not modelled.
-export const FARE = { card: 2500, qr: 3000 };
+// ponytail: marshrutka fare is cash and set by operators; 4 000 so'm is an estimate.
+export const FARE = { card: 2500, qr: 3000, minibus: 4000 };
 
 export const toMin = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 export const fmt = min => {
@@ -41,7 +43,7 @@ export function loadTransit({ stops, lines }) {
     return {
       ...l,
       first: l.first || df, last: l.last || dl, hoursReal: !!l.first,
-      headways: HEADWAYS[l.type], fare: FARE.card,
+      headways: HEADWAYS[l.type], fare: l.type === 'minibus' ? FARE.minibus : FARE.card,
       stops: l.stops.map(id => [id, stops[id].name, stops[id].lat, stops[id].lon]),
     };
   });
